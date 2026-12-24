@@ -46,7 +46,7 @@
     dialog { max-width: 390px !important; margin-bottom: max(0px, (100dvh - 844px) / 2) !important; }
   }
   #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
-  #map { position: absolute; inset: 0; background: #f0f0ee; }
+  #map { position: absolute; inset: 0; background: #fbfcfe; }
   #other { flex: 1; display: grid; place-items: center; }
   nav { position: relative; z-index: 9; flex: none; display: flex; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); }
   nav button { flex: 1; display: grid; justify-items: center; gap: 2px; color: var(--muted); font-size: 12px; font-weight: 600; }
@@ -95,15 +95,15 @@
   /* Each choice is a small picture of what it puts on the map. */
   .pick { width: 108px; border-radius: 16px; color: var(--muted); font-size: 14px; font-weight: 600; text-align: center; }
   .pick:active { scale: .98; }
-  .pick .scene { display: grid; place-items: center; height: 76px; margin-bottom: 7px; border-radius: 14px; background: linear-gradient(62deg, transparent 46%, #fff 46% 54%, transparent 54%), linear-gradient(-24deg, transparent 24%, #fff 24% 29%, transparent 29%), #e6e9e7; }
+  .pick .scene { display: grid; place-items: center; height: 76px; margin-bottom: 7px; border-radius: 14px; background: linear-gradient(62deg, transparent 46%, #ccd9ed 46% 54%, transparent 54%), linear-gradient(-24deg, transparent 24%, #dfe6f0 24% 29%, transparent 29%), #f3f6fb; }
   .pick[aria-pressed="true"] { color: var(--blue); }
   .pick[aria-pressed="true"] .scene { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--blue); }
   .mini { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--blue); color: #fff; box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(15, 35, 70, .35); }
   .mini svg { width: 18px; height: 18px; }
   .mini b { position: absolute; left: 21px; top: -11px; display: flex; align-items: center; height: 22px; padding: 0 6px; border-radius: 8px; background: #fff; box-shadow: 0 1px 4px rgba(15, 35, 70, .35); }
   .mini b svg { width: 14px; height: 14px; fill: #0b8f57; stroke: none; }
-  .around { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 16px; background: conic-gradient(var(--blue) 78%, #c3cad1 0); box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(15, 35, 70, .35); }
-  .around .mini { box-shadow: 0 0 0 3px #fff; }
+  .mini b.answers { color: var(--blue); }
+  .mini b.answers svg { width: 16px; height: 16px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 2.6; }
   /* The question after a call opens from the pin. */
   .asking #locate, .asking #layers, .asking #chips { visibility: hidden; }
   .bubble { z-index: 2; }
@@ -316,6 +316,7 @@ const ICONS = {
   layers: 'M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5',
   thumb: 'M4 11h3v9H4zM7 11l4-8a2 2 0 0 1 2.500 2.500L13 9h5.500a2 2 0 0 1 2 2.400l-1.300 7A2 2 0 0 1 17.200 20H7',
 };
+const TICK = 'M14 5.500l3 3L23 2.500'; // beside the phone: calls that were answered
 const SOLID_THUMB = 'M4 11h3v9H4zM8.500 11l3.500-8a2 2 0 0 1 2.500 2.500L13.500 9h5a2 2 0 0 1 2 2.400l-1.300 7A2 2 0 0 1 17.200 20H8.500z';
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -666,10 +667,51 @@ const PLACES_ZOOM = 14; // the usual street view
 const WIDE_ZOOM = 12.6; // people travel for activities, so those open on a wider area
 const AREA_ZOOM = 12.5; // further out than this, towns and cities stand in for single services
 const inAreas = () => map.getZoom() < AREA_ZOOM;
+// The map's own look: OpenFreeMap's Positron, redrawn as soft blue roads on near-white so the pins stand out.
+const LAND = '#fbfcfe';
+// Roads are pale from far away, where they would crowd the city names, and firm up at street level.
+const nearer = (far, near) => ['interpolate', ['linear'], ['zoom'], 9, far, 13.5, near];
+const LOOK = [ // which layers, what to change, new value
+  [/^background$/, 'background-color', LAND],
+  [/^landuse_residential$/, 'fill-color', LAND],
+  [/^park$/, 'fill-color', '#e9f5ee'],
+  [/^landcover_wood$/, 'fill-color', '#e3f2ea'],
+  [/^water$/, 'fill-color', '#d5e6fb'],
+  [/^waterway$/, 'line-color', '#d5e6fb'],
+  // Buildings only fade in close up, when they help to find a door.
+  [/^building$/, 'fill-color', '#eef2f8'],
+  [/^building$/, 'fill-outline-color', '#dde5f0'],
+  [/^building$/, 'fill-opacity', ['interpolate', ['linear'], ['zoom'], 15.5, 0, 16.5, 1]],
+  [/^highway_path$/, 'line-color', '#edf1f7'],
+  [/^highway_minor$/, 'line-color', '#dfe6f0'],
+  [/^highway_minor$/, 'line-opacity', 1],
+  [/_casing$/, 'line-color', nearer('#e2e9f4', '#b9c9e2')],
+  [/^highway_(major|motorway)_subtle$/, 'line-color', '#e6ecf5'],
+  [/^highway_major_inner$/, 'line-color', nearer('#edf2f9', '#ccd9ed')],
+  [/motorway.*_inner$/, 'line-color', nearer('#d9e4f4', '#b3c8ea')],
+  [/^aeroway-runway-casing$|^aeroway-taxiway$/, 'line-color', '#dfe6f0'],
+  [/^railway(_transit|_service)?$/, 'line-color', '#e3e8ef'],
+  [/^railway.*_dashline$/, 'line-color', LAND],
+  [/^highway-name/, 'text-color', '#64738c'],
+  [/^highway-name/, 'text-halo-color', '#ffffff'],
+  [/^highway-name/, 'text-halo-width', 1.2],
+  [/^label_/, 'text-color', '#33415c'],
+];
+function cleanLines(style) {
+  const layers = style.layers.map((layer) => {
+    const paint = { ...layer.paint };
+    for (const [which, what, value] of LOOK) if (which.test(layer.id)) paint[what] = value;
+    return { ...layer, paint };
+  });
+  const grass = { id: 'grass', type: 'fill', source: 'openmaptiles', 'source-layer': 'landcover', filter: ['==', ['get', 'class'], 'grass'], paint: { 'fill-color': '#eff8f3' } };
+  layers.splice(layers.findIndex((layer) => layer.id === 'water'), 0, grass);
+  return { ...style, layers };
+}
 const map = new maplibregl.Map({
-  container: 'map', style: 'https://tiles.openfreemap.org/styles/positron', center: START, zoom: 14.4, minZoom: 4,
+  container: 'map', center: START, zoom: 14.4, minZoom: 4,
   attributionControl: { compact: false }, dragRotate: false, pitchWithRotate: false,
 });
+map.setStyle('https://tiles.openfreemap.org/styles/positron', { transformStyle: (before, style) => cleanLines(style) });
 map.touchZoomRotate.disableRotation();
 const geolocate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } });
 map.addControl(geolocate, 'top-right');
@@ -694,18 +736,18 @@ const LAYER_KEY = 'directory-layer';
 let layer = 'rating';
 try { layer = localStorage.getItem(LAYER_KEY) ?? layer; } catch { /* Private windows may not allow it. */ }
 if (!LAYERS[layer]) layer = '';
-const MOST = 0.7; // a thumb means that most callers were helped
+const MOST = 0.7; // a badge means most callers were helped, or most calls were answered
 function layerResult(entry) {
   const heard = layer && answersFor(entry);
   if (!heard) return null;
   const good = layer === 'rating' ? heard.yes : heard.answered;
   const all = layer === 'rating' ? heard.answered : heard.answered + heard.none;
-  if (all < ENOUGH || (layer === 'rating' && good / all < MOST)) return null;
+  if (all < ENOUGH || good / all < MOST) return null;
   return { good, all, text: layer === 'rating' ? String(good) : `${good} of ${all}` };
 }
 // Sorts by score, and carries what the map needs to name the service: score, number, name and result.
 const bestOf = (entry, got) => (got ? `${String(Math.round(sureness(got.good, got.all) * 999)).padStart(3, '0')}${lastTen(entry.number)}${entry.name}|${got.text}` : '');
-const feature = (entry, got = layerResult(entry)) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: entry.at }, properties: { key: lastTen(entry.number), name: entry.name, pin: got && layer === 'calls' ? ringed(entry, got.good / got.all) : `${entry.icon}-${toneOf(entry)}`, tab: got && layer === 'rating' ? thumbTab(got.good) : '', tone: toneOf(entry), spam: entry.spam ? 1 : 0, best: bestOf(entry, got), sure: usually(entry) ? 1 : 0, counts: counts(entry) ? 1 : 0 } });
+const feature = (entry, got = layerResult(entry)) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: entry.at }, properties: { key: lastTen(entry.number), name: entry.name, pin: `${entry.icon}-${toneOf(entry)}`, tab: !got ? '' : layer === 'rating' ? thumbTab(got.good) : 'tab:answers', tone: toneOf(entry), spam: entry.spam ? 1 : 0, best: bestOf(entry, got), sure: usually(entry) ? 1 : 0, counts: counts(entry) ? 1 : 0 } });
 // The part of the map between the filters and the sheet.
 const clear = () => ({ top: $('chips').offsetTop + $('chips').offsetHeight, bottom: $('stage').clientHeight - PEEK });
 const clearCentre = () => map.unproject([$('stage').clientWidth / 2, (clear().top + clear().bottom) / 2]);
@@ -1506,8 +1548,16 @@ function layerPicture(name) {
     const thumb = icon('thumb');
     thumb.firstChild.setAttribute('d', SOLID_THUMB);
     pin.append(make('b', '', thumb));
+  } else {
+    const phone = icon('phone');
+    const tick = phone.firstChild.cloneNode();
+    phone.firstChild.setAttribute('style', 'fill: currentColor; stroke-width: 1');
+    phone.firstChild.setAttribute('transform', 'translate(-1.5 6) scale(.82)');
+    tick.setAttribute('d', TICK);
+    phone.append(tick);
+    pin.append(make('b', 'answers', phone));
   }
-  const scene = make('span', 'scene', name === 'calls' ? make('span', 'around', pin) : pin);
+  const scene = make('span', 'scene', pin);
   scene.setAttribute('aria-hidden', 'true');
   return scene;
 }
@@ -1670,27 +1720,18 @@ function thumbTab(count) {
   }), { pixelRatio: SCALE });
   return image;
 }
-// Calls answered: a ring around the pin that fills up. The tip still shows the exact spot.
-function ringed(entry, share) {
-  const tone = toneOf(entry);
-  const image = `ring:${entry.icon}:${tone}:${Math.round(share * 100)}`;
-  if (map.hasImage(image)) return image;
-  map.addImage(image, drawn(64, 66, (pen) => {
-    raised(pen, plate(8, 4, 48, 48, 16, 32), '#fff');
-    const [x, y, side, r] = [12, 8, 40, 12];
-    const ring = new Path2D();
-    ring.moveTo(x + side / 2, y);
-    for (const [ax, ay, bx, by] of [[side, 0, side, side], [side, side, 0, side], [0, side, 0, 0], [0, 0, side / 2, 0]]) ring.arcTo(x + ax, y + ay, x + bx, y + by, r);
-    ring.closePath();
-    const around = 4 * side - 8 * r + 2 * Math.PI * r;
-    pen.lineCap = 'butt'; pen.lineWidth = 4;
-    pen.strokeStyle = '#cdd3d9'; pen.stroke(ring);
-    pen.setLineDash([around * share, around]);
-    pen.strokeStyle = TONES.blue; pen.stroke(ring);
-    pen.fillStyle = TONES[tone]; pen.fill(plate(16, 12, 32, 32, 9));
-    glyph(pen, entry.icon, 23, 19, 18, '#fff');
-  }), { pixelRatio: SCALE });
-  return image;
+// Calls answered: a phone with a tick, for services that usually pick up.
+function answersGlyph(pen, x, y, size) {
+  pen.save();
+  pen.translate(x, y);
+  pen.scale(size / 24, size / 24);
+  pen.fillStyle = pen.strokeStyle = TONES.blue;
+  pen.lineWidth = 2.6; pen.lineCap = pen.lineJoin = 'round';
+  const phone = new Path2D(ICONS.phone);
+  pen.stroke(new Path2D(TICK));
+  pen.translate(-1.5, 6); pen.scale(0.82, 0.82); pen.lineWidth = 1;
+  pen.fill(phone); pen.stroke(phone);
+  pen.restore();
 }
 // The chosen service, drawn as an open caller ID.
 function callerId(entry) {
@@ -1753,6 +1794,14 @@ map.on('load', () => {
     pen.beginPath(); pen.moveTo(11, 6.5); pen.lineTo(11, 11.5); pen.moveTo(11, 15); pen.lineTo(11, 15.1); pen.stroke();
   }), { pixelRatio: SCALE });
   map.addImage('small-rating', drawn(15, 13, (pen) => thumbGlyph(pen, 0, 0, 13, '#0b8f57')), { pixelRatio: SCALE });
+  map.addImage('small-answers', drawn(17, 15, (pen) => answersGlyph(pen, 1, 0, 15)), { pixelRatio: SCALE });
+  map.addImage('tab:answers', drawn(36, 30, (pen) => {
+    pen.save();
+    pen.shadowColor = 'rgba(15, 35, 70, .4)'; pen.shadowBlur = 3 * SCALE; pen.shadowOffsetY = SCALE;
+    pen.fillStyle = '#fff'; pen.fill(plate(4, 4, 28, 21, 8));
+    pen.restore();
+    answersGlyph(pen, 10, 6.5, 16);
+  }), { pixelRatio: SCALE });
   for (const tone of ['blue', 'red']) {
     map.addImage(`area-${tone}`, drawn(72, 52, (pen) => {
       raised(pen, plate(5, 10, 62, 32, 10, 50), '#fff');
@@ -1779,11 +1828,11 @@ map.on('load', () => {
   const title = ['slice', best, 13, cut];
   const isCalls = ['in', ' of ', result];
   const helpedMost = ['format', title, {}, '\n', {}, ['image', 'small-rating'], {}, result, { 'text-color': '#0b7a4a', 'font-scale': 0.96 }];
-  const answersMost = ['format', title, { 'text-color': '#0a5be0' }];
+  const answersMost = ['format', title, {}, '\n', {}, ['image', 'small-answers'], {}];
   map.addLayer({
     id: 'helped', type: 'symbol', source: 'services', minzoom: AREA_ZOOM, filter: ['!=', best, ''],
     layout: {
-      // A single pin already carries its thumb or ring, so only the name goes below it. The counts are in the card.
+      // A single pin already carries its badge, so only the name goes below it. The counts are in the card.
       'text-field': ['case', ['!', ['has', 'point_count']], ['format', title, {}], isCalls, answersMost, helpedMost],
       'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 15, 'text-anchor': 'top', 'text-offset': [0, 1.25], 'text-padding': 2,
       'symbol-sort-key': ['-', 0, ['to-number', ['slice', best, 0, 3]]],
