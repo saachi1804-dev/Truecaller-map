@@ -26,7 +26,6 @@
   .item { transition: background-color .25s; }
   .item:has(> button.open:active) { background: var(--tile); transition-duration: .1s; }
   .dragging .item { background: none !important; }
-  .stepper button:active { background: rgba(0, 0, 0, .16); }
   .choice:active, .linkrow:active, .plain:active, .side:active, .close:active, #searchbar button:active { background: var(--tile); }
   .side, .close, .plain, #searchbar button { border-radius: 14px; }
   .cardhead.spam .close:active { background: rgba(0, 0, 0, .2); }
@@ -72,13 +71,17 @@
   .chip.bad svg { color: var(--red); }
   .chip.bad.on { border-color: var(--red); background: var(--red); }
   .chip.bad.on svg { color: #fff; }
-  .stepper { flex: none; display: flex; align-items: center; height: 40px; border-radius: 20px; background: var(--blue); color: #fff; }
-  .stepper button { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 20px; }
-  .stepper button:focus-visible { outline-color: #fff; outline-offset: -4px; }
-  .stepper svg { width: 18px; height: 18px; }
-  .stepper .earlier svg { transform: rotate(180deg); }
-  .stepper p { width: 88px; text-align: center; font-size: 15px; line-height: 1.15; }
-  .stepper small { display: block; font-size: 12px; }
+  .chip.time { padding-right: 9px; }
+  .chip.time svg:last-child { width: 15px; height: 15px; margin-left: -1px; transform: rotate(90deg); color: inherit; }
+  /* The times open below the filters, all in reach of one tap. */
+  #timemenu { position: absolute; top: 100%; left: 16px; right: 16px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px; border-radius: 20px; background: #fff; box-shadow: 0 2px 16px rgba(20, 30, 40, .32); }
+  #timemenu[hidden] { display: none; }
+  #timemenu button { display: grid; justify-items: center; gap: 1px; min-height: 48px; padding: 11px 0 10px; border-radius: 14px; background: #f3f6fb; font-size: 13.5px; font-weight: 600; line-height: 1.3; }
+  #timemenu svg { margin-bottom: 4px; color: var(--blue); }
+  #timemenu small { color: var(--muted); font-size: 11.5px; font-weight: 400; white-space: nowrap; }
+  #timemenu .any { grid-column: 1 / -1; align-content: center; padding: 0; }
+  #timemenu [aria-pressed="true"] { background: var(--blue); color: #fff; }
+  #timemenu [aria-pressed="true"] :is(svg, small) { color: inherit; }
   .unsure .avatar { opacity: .5; }
 
   #locate, #layers { position: absolute; z-index: 3; right: 16px; bottom: 36px; transform: translateY(calc(-1 * var(--sheet, 0px))); display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: #fff; color: var(--blue); box-shadow: 0 1px 6px rgba(20, 30, 40, .28); }
@@ -218,6 +221,7 @@
   #finder h2 { padding: 14px 16px 4px; font-size: 16px; }
   /* An open card gets the whole map above it. */
   .carded #chips { visibility: hidden; }
+  :is(.carded, .asking, .searching) #timemenu { display: none; }
   .searching #sheet, .searching #locate, .searching #layers, .searching #chips, .carded #layers { display: none; }
   .nothing { padding: 20px 16px; }
   .nothing h2 { padding: 0 0 4px !important; font-size: 19px !important; }
@@ -270,6 +274,7 @@
         <button type="button" id="paste" aria-label="Paste a number"></button>
       </div>
       <div id="chips" role="group" aria-label="Filters"></div>
+      <div id="timemenu" role="group" aria-label="Usually active" hidden></div>
     </div>
     <div id="finder" hidden></div>
     <button type="button" id="layers" aria-label="Layers" aria-expanded="false" aria-controls="layermenu"></button>
@@ -305,6 +310,10 @@ const ICONS = {
   paste: 'M8 5H6v16h12V5h-2M9 3h6v4H9zM9 12h6M9 16h4',
   close: 'M6 6l12 12M18 6L6 18',
   clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3.500 2',
+  morning: 'M3 18h18M6.5 18a5.5 5.5 0 0 1 11 0M12 5v3M4.5 9.5l2 2M19.5 9.5l-2 2',
+  afternoon: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.600 17.600L19 19M19 5l-1.400 1.400M6.400 17.600L5 19',
+  evening: 'M3 14h18M6 18h12M9.500 21.500h5M6.500 14a5.500 5.500 0 0 1 11 0',
+  night: 'M20 14.500A8.500 8.500 0 1 1 9.500 4 7 7 0 0 0 20 14.500z',
   locate: 'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12M12 2v4M12 18v4M2 12h4M18 12h4',
   phone: 'M5 3h4l2 5-2.500 1.500a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z',
   chat: 'M4 20l1.300-4A8.500 8.500 0 1 1 8.500 19zM8.500 12h.01M12 12h.01M15.500 12h.01',
@@ -538,13 +547,12 @@ const PEOPLE = ['Neha R.', 'Neha Kapoor', 'Arjun Menon', 'Arjun S.', 'Priya Nair
 // ---------- When a number is active ----------
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const hourName = (h) => `${h % 12 || 12} ${h % 24 < 12 ? 'am' : 'pm'}`;
-// The stepper: 'any', or one part of the day.
+// The time filter: 'any', or one part of the day.
 const PARTS = [['Morning', 6, 12], ['Afternoon', 12, 17], ['Evening', 17, 21], ['Night', 21, 30]];
 let when = 'any';
 let showUnsure = false; // services with unknown hours, brought back from the end of the list
 let noneKnown = false; // nothing of the chosen kind has known hours here, so the others stay, faded
 let unsureHere = 0; // how many of them are hidden on this part of the map
-const partNow = () => PARTS.findIndex(([, from, to]) => { const h = new Date().getHours(); return h >= from ? h < to : h + 24 < to; });
 // A part of the day counts once it holds a fair share of the answered calls, not just one of them.
 const FAIR = 0.15;
 const holds = (hours, [, from, to]) => hours.reduce((sum, n, h) => sum + (h >= from && h < to || h + 24 < to ? n : 0), 0) >= FAIR * hours.reduce((a, b) => a + b, 0);
@@ -1645,7 +1653,9 @@ function renderChips() {
       if (filter && !shown.length && !unsureHere) goToNearest();
     }
   };
-  const time = when === 'any' ? chip('Any time', 'clock', false, () => { setPart(partNow()); $('chips').scrollLeft = 0; $('chips').querySelector('.later').focus({ preventScroll: true }); }) : stepper();
+  const time = button(`chip time${when === 'any' ? '' : ' on'}`, () => showTimes($('timemenu').hidden), icon('clock'), when === 'any' ? 'Any time' : PARTS[when][0], icon('next'));
+  time.setAttribute('aria-expanded', String(!$('timemenu').hidden));
+  time.setAttribute('aria-controls', 'timemenu');
   $('chips').replaceChildren(time,
     chip('Reported', 'warning', filter === 'Reported', toggle('Reported'), 'bad'),
     ...Object.entries(GROUPS).map(([name, g]) => chip(name, g.icon, filter === name, toggle(name))));
@@ -1654,22 +1664,23 @@ function renderChips() {
   if (on) $('chips').scrollLeft = Math.min(Math.max(scroll, on.offsetLeft + on.offsetWidth + 16 - $('chips').clientWidth), on.offsetLeft - 16);
 }
 const clock = (h) => hourName(h % 24);
-function stepper() {
-  const [name, from, to] = PARTS[when];
-  const sameHalf = (from % 24 < 12) === (to % 24 < 12) && to !== 12;
-  const step = (className, glyph, says, act) => {
-    const el = button(className, () => { act(); ($('chips').querySelector(`.${className}`) ?? $('chips').firstChild).focus({ preventScroll: true }); }, icon(glyph));
-    el.setAttribute('aria-label', says);
-    return el;
-  };
-  const text = make('p', '', make('b', '', name), make('small', '', `${sameHalf ? from % 12 || 12 : clock(from)} – ${clock(to)}`));
-  text.setAttribute('role', 'status');
-  const el = make('div', 'stepper', step('earlier', 'next', 'Earlier in the day', () => setPart((when + 3) % 4)), text,
-    step('later', 'next', 'Later in the day', () => setPart((when + 1) % 4)), step('anytime', 'close', 'Any time', () => setPart('any')));
-  el.setAttribute('role', 'group');
-  el.setAttribute('aria-label', 'Usually active');
-  return el;
+function showTimes(open) {
+  if ($('timemenu').hidden === !open) return;
+  if (open) {
+    const pick = (part, className, ...children) => {
+      const el = button(className, (e) => { showTimes(false); setPart(part); $('chips').scrollLeft = 0; if (e.detail === 0) $('chips').firstChild.focus({ preventScroll: true }); }, ...children);
+      el.setAttribute('aria-pressed', String(when === part));
+      return el;
+    };
+    $('timemenu').replaceChildren(...PARTS.map(([name, from, to], i) => {
+      const sameHalf = (from % 24 < 12) === (to % 24 < 12) && to !== 12;
+      return pick(i, '', icon(name.toLowerCase()), name, make('small', '', `${sameHalf ? from % 12 || 12 : clock(from)} – ${clock(to)}`));
+    }), ...(when === 'any' ? [] : [pick('any', 'any', 'Any time')]));
+  }
+  $('timemenu').hidden = !open;
+  $('chips').querySelector('.time').setAttribute('aria-expanded', String(open));
 }
+document.addEventListener('pointerdown', ({ target }) => { if (!target.closest('#timemenu, .chip.time')) showTimes(false); });
 function setPart(part) { when = part; if (part === 'any') showUnsure = false; closeCard(); renderChips(); refresh(); }
 renderChips();$('body').replaceChildren(make('p', 'empty', 'Loading…'));
 setSheet(false);
@@ -1923,6 +1934,7 @@ map.on('error', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || $('dialog').open) return;
+  if (!$('timemenu').hidden) { showTimes(false); return $('chips').querySelector('.time').focus(); }
   if (!$('layermenu').hidden) { showLayers(false); return $('layers').focus(); }
   if (asking) return endAsk();
   if (isSearching()) closeFinder(); else closeCard();
