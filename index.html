@@ -117,7 +117,7 @@
   .bubble .rest button { min-height: 44px; padding: 0 6px; color: var(--blue); }
   .bubble [aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--blue); border-radius: 12px; }
   @keyframes grow { from { opacity: 0; transform: scale(.9); } }
-  .lit { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 9px 0 7px; border-radius: 11px; background: #0b8f57; color: #fff; font: 700 15px system-ui, sans-serif; pointer-events: none; }
+  .lit { display: flex; align-items: center; height: 28px; padding: 0 8px; border-radius: 11px; background: #0b8f57; color: #fff; font: 700 15px system-ui, sans-serif; pointer-events: none; }
   .lit svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
   .maplibregl-ctrl-top-right { display: none; }
 
@@ -133,8 +133,10 @@
   .item { display: flex; align-items: center; padding-left: 16px; }
   .item .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 8px 0; }
   .item .open > div { min-width: 0; }
+  .away { flex: none; margin-left: auto; white-space: nowrap; }
   .item .side { flex: none; display: grid; place-items: center; width: 60px; height: 56px; color: var(--blue); }
   .item .pill { flex: none; height: 40px; margin: 0 16px 0 8px; padding: 0 14px; border-radius: 20px; background: var(--sky); color: var(--blue); font-size: 14px; }
+  @media (max-width: 370px) { .item .open { gap: 10px; } .item .side { width: 52px; } }
   .name { font-size: 17px; overflow-wrap: anywhere; }
   .tick { width: 18px; height: 18px; margin-left: 5px; vertical-align: -3px; stroke: none; }
   .avatar { position: relative; flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--sky); color: var(--blue); font-weight: 600; }
@@ -581,8 +583,8 @@ function activeText(e) {
 }
 
 // ---------- Did it help? ----------
-// After a call made from here, people are asked one question. Its answers are the only source for how many
-// callers a business helped, how many calls it answered and when. Sample answers cover the last 6 months and
+// After a call made from here, people are asked one question. Its answers are the only source for whether
+// a business helps, how many calls it answered and when. The number it helped is never shown. Sample answers cover the last 6 months and
 // exist for invented businesses only: real places start with none.
 const ENOUGH = 10;
 const myAnswers = new Map(); // one answer per person and number; a new one replaces the old
@@ -612,7 +614,6 @@ function answersFor(e) {
   if (mine) { all[mine.said]++; if (mine.said !== 'none') all.hours[mine.hour]++; }
   all.answered = all.yes + all.no;
   all.enough = all.answered >= ENOUGH;
-  all.text = `Helped ${all.yes} of ${all.answered}`;
   return all;
 }
 // How sure we can be of a result: 95 of 100 ranks above 10 of 10.
@@ -646,9 +647,10 @@ function row(entry, detail) {
   const line = detail ? make('div', 'muted', detail)
     : entry.spam ? make('div', 'muted', `${entry.type} · `, make('span', 'spamtext', plural(entry.reports, 'spam report')))
     : heard && !heard.enough ? make('div', 'muted', when === 'any' ? entry.type : `${entry.type} · ${activeText(entry)}`)
-    : heard && (when !== 'any' || activeNow(entry)) ? make('div', 'muted', `${entry.type} · `, make('span', 'active keep', heard.text))
-    : make('div', 'muted', entry.type, (heard || entry.always) && ' · ', (heard || entry.always) && make('span', activeNow(entry) ? 'active' : '', activeText(entry)));  const open = button('open', () => openCard(entry), avatar(entry),
-    make('div', '', make('div', 'name', ...named(entry)), line));
+    : heard ? make('div', 'muted', `${entry.type} · `, make('span', activeNow(entry) ? 'active keep' : 'keep', activeText(entry).replace('Usually active ', '')))
+    : make('div', 'muted', entry.type, entry.always && ' · ', entry.always && make('span', 'active', activeText(entry)));  const open = button('open', () => openCard(entry), avatar(entry),
+    make('div', '', make('div', 'name', ...named(entry)), line),
+    !detail && distance(entry) && make('span', 'muted away', distance(entry)));
   const call = button('side', () => callNumber(entry), icon('phone'));
   call.setAttribute('aria-label', `Call ${entry.name}`);
   return make('div', `item${!entry.spam && usually(entry) === null ? ' unsure' : ''}`, open, entry.sender ? null : call);
@@ -663,6 +665,15 @@ const [maplibregl, { VectorTile }, { default: Pbf }] = await Promise.all([
   throw error;
 });
 const START = [77.550, 13.023]; // Yeshwantpur, Bengaluru
+// Sample home. Distances are straight lines from here.
+const HOME = [77.5488, 13.0213];
+const fromHome = (e) => new maplibregl.LngLat(...HOME).distanceTo(new maplibregl.LngLat(...e.at));
+// Reported numbers get no distance: nobody should be travelling to them.
+function distance(e) {
+  if (!e.at || e.spam) return '';
+  const m = Math.max(50, Math.round(fromHome(e) / 50) * 50);
+  return m < 1000 ? `${m} m` : m < 9950 ? `${(m / 1000).toFixed(1)} km` : `${thousands(Math.round(m / 1000))} km`;
+}
 const PLACES_ZOOM = 14; // the usual street view
 const WIDE_ZOOM = 12.6; // people travel for activities, so those open on a wider area
 const AREA_ZOOM = 12.5; // further out than this, towns and cities stand in for single services
@@ -743,11 +754,11 @@ function layerResult(entry) {
   const good = layer === 'rating' ? heard.yes : heard.answered;
   const all = layer === 'rating' ? heard.answered : heard.answered + heard.none;
   if (all < ENOUGH || good / all < MOST) return null;
-  return { good, all, text: layer === 'rating' ? String(good) : `${good} of ${all}` };
+  return { good, all };
 }
-// Sorts by score, and carries what the map needs to name the service: score, number, name and result.
-const bestOf = (entry, got) => (got ? `${String(Math.round(sureness(got.good, got.all) * 999)).padStart(3, '0')}${lastTen(entry.number)}${entry.name}|${got.text}` : '');
-const feature = (entry, got = layerResult(entry)) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: entry.at }, properties: { key: lastTen(entry.number), name: entry.name, pin: `${entry.icon}-${toneOf(entry)}`, tab: !got ? '' : layer === 'rating' ? thumbTab(got.good) : 'tab:answers', tone: toneOf(entry), spam: entry.spam ? 1 : 0, best: bestOf(entry, got), sure: usually(entry) ? 1 : 0, counts: counts(entry) ? 1 : 0 } });
+// Sorts by score, and carries what the map needs to name the service: score, number, name and layer.
+const bestOf = (entry, got) => (got ? `${String(Math.round(sureness(got.good, got.all) * 999)).padStart(3, '0')}${lastTen(entry.number)}${entry.name}|${layer}` : '');
+const feature = (entry, got = layerResult(entry)) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: entry.at }, properties: { key: lastTen(entry.number), name: entry.name, pin: `${entry.icon}-${toneOf(entry)}`, tab: !got ? '' : `tab:${layer}`, tone: toneOf(entry), spam: entry.spam ? 1 : 0, best: bestOf(entry, got), sure: usually(entry) ? 1 : 0, counts: counts(entry) ? 1 : 0 } });
 // The part of the map between the filters and the sheet.
 const clear = () => ({ top: $('chips').offsetTop + $('chips').offsetHeight, bottom: $('stage').clientHeight - PEEK });
 const clearCentre = () => map.unproject([$('stage').clientWidth / 2, (clear().top + clear().bottom) / 2]);
@@ -910,8 +921,8 @@ function refresh() {
   const { top, bottom } = clear();
   const inside = new maplibregl.LngLatBounds(map.unproject([0, bottom]), map.unproject([$('stage').clientWidth, top]));
   const centre = clearCentre();
-  const metres = new Map(found.map((e) => [e, centre.distanceTo(new maplibregl.LngLat(...e.at))]));
-  // Active ones first, then unknown hours, then not active now, then reported numbers.
+  const metres = new Map(found.map((e) => [e, fromHome(e)]));
+  // Active ones first, then unknown hours, then not active now, then reported numbers. Nearest to home first in each.
   const place = new Map(found.map((e) => { const on = when === 'any' ? activeNow(e) : usually(e); return [e, e.spam ? 3 : on ? 0 : on === null ? 1 : 2]; }));
   shown = found.filter((e) => inside.contains(e.at)).sort((a, b) => place.get(a) - place.get(b) || metres.get(a) - metres.get(b));
   const zoom = map.getZoom();
@@ -1095,6 +1106,8 @@ function openCard(entry) {
   selected = entry;
   // The open caller ID already names the service.
   if (map.getLayer('helped')) map.setLayoutProperty('helped', 'visibility', 'none');
+  // It goes above every badge, so nothing covers the name.
+  if (map.getLayer('selected')) map.moveLayer('selected');
   $('stage').classList.add('carded');
   recents = [entry, ...recents.filter((r) => r !== entry)].slice(0, 8);
   renderCard();
@@ -1114,6 +1127,7 @@ function closeCard() {
   if (!selected) return;
   selected = null;
   if (map.getLayer('helped')) map.setLayoutProperty('helped', 'visibility', 'visible');
+  if (map.getLayer('selected')) map.moveLayer('selected', 'thumb');
   $('stage').classList.remove('carded');
   $('sheet').classList.remove('spam');
   map.getSource('selected')?.setData(collection([]));
@@ -1146,7 +1160,7 @@ function renderCard() {
     e.spam ? fact('warning', 'spamtext', e.copies ? plural(e.reports, 'spam report') : `${plural(e.reports, 'spam report')} · ${e.spam}`)
       : fact('shield', '', reportsBy.has(e.id) ? 'You reported this number' : 'No spam reports'),
     (heard || e.always) && fact('clock', activeNow(e) ? 'active' : '', activeText(e)),
-    heard && fact('thumb', heard.enough ? 'active' : '', heard.enough ? `${heard.text} callers` : 'Did it help? Not enough answers yet'),
+    distance(e) && fact('home', '', `${distance(e)} from home`),
     e.trips && fact('pin', '', e.trips),
     e.fakes && button('spamtext fakes', () => { setSheet(true); $('body').querySelector('#fakes').scrollIntoView(); }, icon('warning'), `${plural(e.fakes.length, 'fake number')} to avoid`, icon('next')));
   const genuine = real && make('div', 'genuine', make('p', 'muted', 'The real number'), row(real, real.number));
@@ -1293,13 +1307,13 @@ function answer(entry, said) {
   refresh();
   toast('Thank you');
   const heard = answersFor(entry);
-  if (said === 'yes' && heard.enough && heard.yes / heard.answered >= MOST) lightUp(entry, heard.yes);
+  if (said === 'yes' && heard.enough && heard.yes / heard.answered >= MOST) lightUp(entry);
 }
-// The new number lights up on the pin for a moment, even when the rating is switched off.
-function lightUp(entry, count) {
+// The thumb lights up on the pin for a moment, even when the rating is switched off.
+function lightUp(entry) {
   const thumb = icon('thumb');
   thumb.firstChild.setAttribute('d', SOLID_THUMB);
-  const mark = make('div', 'lit', thumb, String(count));
+  const mark = make('div', 'lit', thumb);
   const marker = new maplibregl.Marker({ element: make('div', '', mark), anchor: 'left', offset: [5, -36] }).setLngLat(entry.at).addTo(map);
   const glow = 'rgba(11, 143, 87, .22)';
   mark.animate(calm.matches ? [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }] : [
@@ -1480,7 +1494,8 @@ function find(typed) {
   const pool = new Set([...everything(), ...further, ...recents.filter((r) => !r.person)]);
   return [...pool].filter((e) => wordsFor(e).includes(words))
     .sort((a, b) => !!a.spam - !!b.spam || away(a) - away(b))
-    .filter((e, i, all) => e.real || all.findIndex((other) => other.name === e.name) === i).slice(0, 15);
+    .filter((e, i, all) => e.real || all.findIndex((other) => other.name === e.name) === i).slice(0, 15)
+    .sort((a, b) => !!a.spam - !!b.spam || (a.at ? fromHome(a) : 0) - (b.at ? fromHome(b) : 0));
 }
 function renderFinder() {
   const typed = $('search').value.trim();
@@ -1701,25 +1716,6 @@ function thumbGlyph(pen, x, y, size, colour) {
   pen.fill(new Path2D(SOLID_THUMB));
   pen.restore();
 }
-// The rating: a small tab on the corner of the pin with how many callers it helped.
-function thumbTab(count) {
-  const image = `tab:${count}`;
-  if (map.hasImage(image)) return image;
-  const font = '700 12px system-ui, sans-serif';
-  const measure = document.createElement('canvas').getContext('2d');
-  measure.font = font;
-  const width = Math.ceil(measure.measureText(count).width) + 27;
-  map.addImage(image, drawn(width + 8, 30, (pen) => {
-    pen.save();
-    pen.shadowColor = 'rgba(15, 35, 70, .4)'; pen.shadowBlur = 3 * SCALE; pen.shadowOffsetY = SCALE;
-    pen.fillStyle = '#fff'; pen.fill(plate(4, 4, width, 21, 8));
-    pen.restore();
-    thumbGlyph(pen, 8.5, 7.5, 13, '#0b8f57');
-    pen.fillStyle = '#0b7a4a'; pen.font = font; pen.textBaseline = 'middle';
-    pen.fillText(count, 24, 15);
-  }), { pixelRatio: SCALE });
-  return image;
-}
 // Calls answered: a phone with a tick, for services that usually pick up.
 function answersGlyph(pen, x, y, size) {
   pen.save();
@@ -1795,12 +1791,13 @@ map.on('load', () => {
   }), { pixelRatio: SCALE });
   map.addImage('small-rating', drawn(15, 13, (pen) => thumbGlyph(pen, 0, 0, 13, '#0b8f57')), { pixelRatio: SCALE });
   map.addImage('small-answers', drawn(17, 15, (pen) => answersGlyph(pen, 1, 0, 15)), { pixelRatio: SCALE });
-  map.addImage('tab:answers', drawn(36, 30, (pen) => {
+  // The badge on the corner of a pin, one for each layer.
+  for (const [name, draw] of [['rating', (pen) => thumbGlyph(pen, 11.5, 7.5, 13, '#0b8f57')], ['calls', (pen) => answersGlyph(pen, 10, 6.5, 16)]]) map.addImage(`tab:${name}`, drawn(36, 30, (pen) => {
     pen.save();
     pen.shadowColor = 'rgba(15, 35, 70, .4)'; pen.shadowBlur = 3 * SCALE; pen.shadowOffsetY = SCALE;
     pen.fillStyle = '#fff'; pen.fill(plate(4, 4, 28, 21, 8));
     pen.restore();
-    answersGlyph(pen, 10, 6.5, 16);
+    draw(pen);
   }), { pixelRatio: SCALE });
   for (const tone of ['blue', 'red']) {
     map.addImage(`area-${tone}`, drawn(72, 52, (pen) => {
@@ -1826,8 +1823,8 @@ map.on('load', () => {
   const cut = ['index-of', '|', best];
   const result = ['slice', best, ['+', cut, 1]];
   const title = ['slice', best, 13, cut];
-  const isCalls = ['in', ' of ', result];
-  const helpedMost = ['format', title, {}, '\n', {}, ['image', 'small-rating'], {}, result, { 'text-color': '#0b7a4a', 'font-scale': 0.96 }];
+  const isCalls = ['==', result, 'calls'];
+  const helpedMost = ['format', title, {}, '\n', {}, ['image', 'small-rating'], {}];
   const answersMost = ['format', title, {}, '\n', {}, ['image', 'small-answers'], {}];
   map.addLayer({
     id: 'helped', type: 'symbol', source: 'services', minzoom: AREA_ZOOM, filter: ['!=', best, ''],
@@ -1877,6 +1874,17 @@ map.on('load', () => {
       paint: { 'icon-opacity': ['case', ['get', 'faint'], 0.6, 1], 'text-opacity': ['case', ['get', 'faint'], 0.6, 1], 'text-color': '#1b1f23' },
     });
   }
+  // Home sits on the map itself, so an open label can go above it.
+  map.addImage('home', drawn(38, 38, (pen) => {
+    pen.save();
+    pen.shadowColor = 'rgba(20, 30, 40, .4)'; pen.shadowBlur = 5 * SCALE; pen.shadowOffsetY = SCALE;
+    pen.fillStyle = '#fff'; pen.beginPath(); pen.arc(19, 19, 15, 0, Math.PI * 2); pen.fill();
+    pen.restore();
+    pen.fillStyle = '#33415c'; pen.beginPath(); pen.arc(19, 19, 13, 0, Math.PI * 2); pen.fill();
+    glyph(pen, 'home', 11.5, 11, 15, '#fff');
+  }), { pixelRatio: SCALE });
+  map.addSource('home', { type: 'geojson', data: { type: 'Point', coordinates: HOME } });
+  map.addLayer({ id: 'home', type: 'symbol', source: 'home', layout: { 'icon-image': 'home', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.addLayer({ id: 'selected', type: 'symbol', source: 'selected', layout: { ...always, 'icon-image': ['get', 'image'], 'icon-offset': ['case', ['==', ['get', 'image'], ['get', 'pin']], ['literal', [0, 8]], ['literal', [0, 6]]] } }, 'thumb');
   map.on('idle', readPlaces);
   map.on('moveend', readPlaces);
