@@ -211,6 +211,7 @@
   .votes [aria-pressed="true"] { color: var(--blue); font-weight: 600; }
   .linkrow { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 50px; border-bottom: 1px solid var(--line); }
   .linkrow:last-child { border: 0; }
+  .linkrow.more { padding: 0 20px 0 16px; color: var(--muted); }
   .linkrow svg { width: 18px; height: 18px; color: var(--muted); }
 
   #finder { position: absolute; z-index: 4; inset: 0; padding: calc(68px + env(safe-area-inset-top)) 0 16px; background: #fff; overflow-y: auto; }
@@ -540,6 +541,9 @@ const hourName = (h) => `${h % 12 || 12} ${h % 24 < 12 ? 'am' : 'pm'}`;
 // The stepper: 'any', or one part of the day.
 const PARTS = [['Morning', 6, 12], ['Afternoon', 12, 17], ['Evening', 17, 21], ['Night', 21, 30]];
 let when = 'any';
+let showUnsure = false; // services with unknown hours, brought back from the end of the list
+let noneKnown = false; // nothing of the chosen kind has known hours here, so the others stay, faded
+let unsureHere = 0; // how many of them are hidden on this part of the map
 const partNow = () => PARTS.findIndex(([, from, to]) => { const h = new Date().getHours(); return h >= from ? h < to : h + 24 < to; });
 // A part of the day counts once it holds a fair share of the answered calls, not just one of them.
 const FAIR = 0.15;
@@ -899,8 +903,9 @@ function openArea(at) {
 }
 const wordsFor = (e) => `${e.name} ${e.type} ${e.group ?? ''} ${[...tagsOf(e).keys()].join(' ')}`.toLowerCase();
 const inSearch = (e) => (!query || (e.words ?? wordsFor(e)).includes(query.toLowerCase())) && (filter === 'Reported' ? e.spam : !filter || e.group === filter);
-// Services with unknown hours stay on the map, faded: hiding them would say they are closed.
-const matches = (e) => inSearch(e) && usually(e) !== false;
+// A chosen time leaves the services known to be active then. The list says how many have unknown hours, so nothing
+// suggests they are closed, and can bring them back faded.
+const matches = (e) => inSearch(e) && (usually(e) ?? (showUnsure || noneKnown));
 function nearName(centre) {
   let best = null;
   let far = 3000;
@@ -912,19 +917,21 @@ function nearName(centre) {
 }
 function refresh() {
   if (!map.getSource('services')) return;
+  const { top, bottom } = clear();
+  const inside = new maplibregl.LngLatBounds(map.unproject([0, bottom]), map.unproject([$('stage').clientWidth, top]));
+  noneKnown = when !== 'any' && !!(filter || query) && !everything().some((e) => !e.spam && inside.contains(e.at) && inSearch(e) && usually(e));
   const found = everything().filter(matches);
   const key = [told, when, layer, ...found.map((e) => e.id).sort()].join();
   if (key !== drawnKey) {
     drawnKey = key;
     map.getSource('services').setData(collection(found.map((e) => feature(e))));
   }
-  const { top, bottom } = clear();
-  const inside = new maplibregl.LngLatBounds(map.unproject([0, bottom]), map.unproject([$('stage').clientWidth, top]));
   const centre = clearCentre();
   const metres = new Map(found.map((e) => [e, fromHome(e)]));
   // Active ones first, then unknown hours, then not active now, then reported numbers. Nearest to home first in each.
   const place = new Map(found.map((e) => { const on = when === 'any' ? activeNow(e) : usually(e); return [e, e.spam ? 3 : on ? 0 : on === null ? 1 : 2]; }));
   shown = found.filter((e) => inside.contains(e.at)).sort((a, b) => place.get(a) - place.get(b) || metres.get(a) - metres.get(b));
+  unsureHere = when === 'any' || showUnsure || noneKnown || inAreas() ? 0 : everything().filter((e) => inside.contains(e.at) && inSearch(e) && usually(e) === null).length;
   const zoom = map.getZoom();
   areasShown = !inAreas() ? [] : drawAreas().filter((a) => zoom >= AREA_FROM[a.kind] && !(a.kind === 'city' && zoom >= CITY_TO) && inside.contains(a.at)).sort((a, b) => b.count - a.count);
   if (!selected) renderList(centre);
@@ -942,7 +949,7 @@ function renderList(centre = clearCentre()) {
   const wide = inAreas();
   const near = wide ? null : nearName(centre);
   const word = filter === 'Reported' ? 'number' : 'service';
-  const key = [told, near, wide, loading(), filter, query, areasShown.map((a) => a.id).join(), when, new Date().getHours(), shown.map((e) => e.id).join()].join('|');
+  const key = [told, near, wide, loading(), filter, query, areasShown.map((a) => a.id).join(), when, unsureHere, new Date().getHours(), shown.map((e) => e.id).join()].join('|');
   if (key === listKey) return;
   listKey = key;
   const count = make('span', 'muted', !shown.length ? '' : when === 'any' ? plural(shown.length, word) : `${shown.filter(counts).length} usually active`);
@@ -951,7 +958,8 @@ function renderList(centre = clearCentre()) {
     make('div', 'listhead', make('h1', '', near ? `Near ${near}` : 'Directory'), count),
     ...(areasShown.length ? areasShown.slice(0, 40).map((a) => areaRow(a, word))
       : shown.length ? shown.slice(0, 60).map((e) => row(e))
-      : [make('p', 'empty', loading() ? 'Loading…' : filter || when !== 'any' ? 'No matches here.' : 'No services here.')]));
+      : [make('p', 'empty', loading() ? 'Loading…' : unsureHere ? 'None known to be active here.' : filter || when !== 'any' ? 'No matches here.' : 'No services here.')]),
+    ...(unsureHere ? [button('linkrow more', () => { showUnsure = true; refresh(); }, `${thousands(unsureHere)} more, hours not known`, icon('next'))] : []));
   $('body').scrollTop = 0;
 }
 
@@ -1631,10 +1639,10 @@ function renderChips() {
       if (filter === 'Activities') closeZoom = Math.max(map.getZoom(), PLACES_ZOOM);
       map.easeTo({ zoom: filter === 'Activities' ? WIDE_ZOOM : closeZoom, around: clearCentre() });
       refresh();
-      map.once('moveend', () => { readPlaces(); if (filter && !selected && !shown.length) goToNearest(); });
+      map.once('moveend', () => { readPlaces(); if (filter && !selected && !shown.length && !unsureHere) goToNearest(); });
     } else {
       refresh();
-      if (filter && !shown.length) goToNearest();
+      if (filter && !shown.length && !unsureHere) goToNearest();
     }
   };
   const time = when === 'any' ? chip('Any time', 'clock', false, () => { setPart(partNow()); $('chips').scrollLeft = 0; $('chips').querySelector('.later').focus({ preventScroll: true }); }) : stepper();
@@ -1662,7 +1670,7 @@ function stepper() {
   el.setAttribute('aria-label', 'Usually active');
   return el;
 }
-function setPart(part) { when = part; closeCard(); renderChips(); refresh(); }
+function setPart(part) { when = part; if (part === 'any') showUnsure = false; closeCard(); renderChips(); refresh(); }
 renderChips();$('body').replaceChildren(make('p', 'empty', 'Loading…'));
 setSheet(false);
 
