@@ -17,16 +17,16 @@
   html, body { height: 100%; margin: 0; overscroll-behavior: none; }
   body { background: #fff; color: var(--text); font: 16px/1.4 system-ui, sans-serif; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   button, input, textarea { font: inherit; color: inherit; }
-  button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; transition: scale .25s var(--out), filter .25s, background-color .25s; }
-  /* Pressing shows at once and lets go slowly, so even a quick tap can be seen. */
-  button:active { scale: .92; filter: brightness(.86); transition-duration: 0s; }
-  .choice:active, .linkrow:active, .primary:active, .plain:active { scale: .98; }
+  button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; transition: scale .2s ease-out, filter .2s ease-out, background-color .2s ease-out; }
+  /* A press is a soft tint and a very small give. */
+  button:active { scale: .97; filter: brightness(.94); transition-duration: .1s; }
+  .choice:active, .linkrow:active, .primary:active, .plain:active { scale: .99; }
   /* A pressed row tints from edge to edge. */
   .open:active { scale: 1; filter: none; }
   .item { transition: background-color .25s; }
-  .item:has(> button.open:active) { background: var(--tile); transition-duration: 0s; }
+  .item:has(> button.open:active) { background: var(--tile); transition-duration: .1s; }
   .dragging .item { background: none !important; }
-  .stepper button:active { background: rgba(0, 0, 0, .3); }
+  .stepper button:active { background: rgba(0, 0, 0, .16); }
   .choice:active, .linkrow:active, .plain:active, .side:active, .close:active, #searchbar button:active { background: var(--tile); }
   .side, .close, .plain, #searchbar button { border-radius: 14px; }
   .cardhead.spam .close:active { background: rgba(0, 0, 0, .2); }
@@ -83,16 +83,18 @@
 
   #locate, #layers { position: absolute; z-index: 3; right: 16px; bottom: 36px; transform: translateY(calc(-1 * var(--sheet, 0px))); display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: #fff; color: var(--blue); box-shadow: 0 1px 6px rgba(20, 30, 40, .28); }
   .maplibregl-ctrl-bottom-right { transform: translateY(calc(-1 * var(--sheet, 0px))) !important; transition: transform .3s var(--drawer); }
-  #locate, #layers { transition: transform .3s var(--drawer), scale .25s var(--out), filter .25s, background-color .25s; }
-  #locate:active, #layers:active { transition: transform .3s var(--drawer); }
+  /* These float over the map, so they stay still and only tint. */
+  #locate, #layers { transition: transform .3s var(--drawer), background-color .2s ease-out, color .2s ease-out; }
+  #locate:active, #layers:active { scale: 1; filter: none; background: #e9edf1; }
+  #layers.on:active { background: #0860e2; }
   #layers { bottom: 94px; }
   #layers.on { background: var(--blue); color: #fff; }
-  #layermenu { position: absolute; z-index: 5; right: 74px; bottom: 36px; display: flex; gap: 12px; padding: 12px 12px 10px; border-radius: 22px; background: #fff; box-shadow: 0 2px 16px rgba(20, 30, 40, .32); translate: 0 calc(-1 * var(--sheet, 0px)); transform-origin: calc(100% + 34px) 40%; transition: transform .2s var(--out), opacity .2s, display .2s allow-discrete; }
-  #layermenu[hidden] { opacity: 0; transform: scale(.92); pointer-events: none; }
-  @starting-style { #layermenu:not([hidden]) { opacity: 0; transform: scale(.92); } }
+  #layermenu { position: absolute; z-index: 5; right: 74px; bottom: 36px; display: flex; gap: 12px; padding: 12px 12px 10px; border-radius: 22px; background: #fff; box-shadow: 0 2px 16px rgba(20, 30, 40, .32); translate: 0 calc(-1 * var(--sheet, 0px)); transform-origin: 100% 50%; transition: transform .18s ease-out, opacity .18s ease-out, display .18s allow-discrete; }
+  #layermenu[hidden] { opacity: 0; transform: scale(.98); pointer-events: none; }
+  @starting-style { #layermenu:not([hidden]) { opacity: 0; transform: scale(.98); } }
   /* Each choice is a small picture of what it puts on the map. */
   .pick { width: 108px; border-radius: 16px; color: var(--muted); font-size: 14px; font-weight: 600; text-align: center; }
-  .pick:active { scale: .95; }
+  .pick:active { scale: .98; }
   .pick .scene { display: grid; place-items: center; height: 76px; margin-bottom: 7px; border-radius: 14px; background: linear-gradient(62deg, transparent 46%, #fff 46% 54%, transparent 54%), linear-gradient(-24deg, transparent 24%, #fff 24% 29%, transparent 29%), #e6e9e7; }
   .pick[aria-pressed="true"] { color: var(--blue); }
   .pick[aria-pressed="true"] .scene { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--blue); }
@@ -947,7 +949,7 @@ document.addEventListener('click', ({ target }) => {
   if (!old || old.isConnected || calm.matches) return;
   const was = wording(old);
   const twin = [...document.querySelectorAll('button')].find((b) => b.classList[0] === old.classList[0] && (wording(b).startsWith(was) || was.startsWith(wording(b) || '?')));
-  twin?.animate([{ scale: 0.92, filter: 'brightness(.86)' }, { scale: 1, filter: 'brightness(1)' }], { duration: 250, easing: 'cubic-bezier(.23, 1, .32, 1)' });
+  twin?.animate([{ scale: 0.97, filter: 'brightness(.94)' }, { scale: 1, filter: 'brightness(1)' }], { duration: 200, easing: 'ease-out' });
 });
 // iPhones only show a pressed button when the page listens for touches.
 document.addEventListener('touchstart', () => {}, { passive: true });
@@ -1511,7 +1513,7 @@ function layerPicture(name) {
 }
 function renderLayers() {
   $('layermenu').replaceChildren(...Object.entries(LAYERS).map(([name, text]) => {
-    const el = button('pick', () => setLayer(layer === name ? '' : name), layerPicture(name), text);
+    const el = button('pick', (e) => setLayer(layer === name ? '' : name, e.detail === 0), layerPicture(name), text);
     el.setAttribute('aria-pressed', String(layer === name));
     return el;
   }));  $('layers').classList.toggle('on', !!layer);
@@ -1521,13 +1523,14 @@ function showLayers(open) {
   $('layermenu').hidden = !open;
   $('layers').setAttribute('aria-expanded', String(open));
 }
-function setLayer(name) {
+function setLayer(name, byKeyboard) {
   layer = name;
   try { localStorage.setItem(LAYER_KEY, name); } catch { /* Then it lasts until the page closes. */ }
   renderLayers();
   showLayers(false);
   refresh();
-  $('layers').focus({ preventScroll: true });
+  // Only keyboards need the focus back; a tap should not leave an outline.
+  if (byKeyboard) $('layers').focus({ preventScroll: true });
 }
 $('layers').addEventListener('click', () => { if ($('layermenu').hidden) renderLayers(); showLayers($('layermenu').hidden); });
 document.addEventListener('pointerdown', ({ target }) => { if (!target.closest('#layermenu, #layers')) showLayers(false); });
